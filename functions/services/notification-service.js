@@ -230,8 +230,31 @@ export async function sendTgNotification(settings, message) {
  * @returns {Promise<boolean>} - 是否发送成功
  */
 export async function sendEnhancedTgNotification(settings, type, clientIp, additionalData = '') {
+    const result = await sendEnhancedTgNotificationDetailed(
+        settings,
+        type,
+        clientIp,
+        additionalData
+    );
+    return result.ok;
+}
+
+/**
+ * 增强版TG通知（返回结构化结果）
+ *
+ * 与 sendEnhancedTgNotification 的区别：把 Telegram 的 429 与 retry_after 透出给调用方，
+ * 让上层能进入冷却期而不是继续硬发——高频重试是触发账号风控的主要原因。
+ *
+ * @returns {{ok: boolean, status: number, retryAfter: number, error: string}} - 发送结果
+ */
+export async function sendEnhancedTgNotificationDetailed(
+    settings,
+    type,
+    clientIp,
+    additionalData = ''
+) {
     if (!settings.BotToken || !settings.ChatID) {
-        return false;
+        return { ok: false, status: 0, retryAfter: 0, error: 'BotToken or ChatID not configured' };
     }
 
     let locationInfo = '';
@@ -282,12 +305,20 @@ ${additionalData}
                 response.status,
                 errorData
             );
+            // Telegram 用 429 + parameters.retry_after 表达限流，必须尊重该值。
+            const retryAfter = Number(errorData?.parameters?.retry_after) || 0;
+            return {
+                ok: false,
+                status: response.status,
+                retryAfter,
+                error: errorData?.description || `HTTP ${response.status}`,
+            };
         }
 
-        return response.ok;
+        return { ok: true, status: response.status, retryAfter: 0, error: '' };
     } catch (error) {
         console.error('[NotificationService] Network Error (Enhanced):', error);
-        return false;
+        return { ok: false, status: 0, retryAfter: 0, error: error?.message || 'network error' };
     }
 }
 

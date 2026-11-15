@@ -1181,10 +1181,13 @@ export async function handleMisubRequest(context) {
 
     // [Access Notify] 统一出口：所有返回路径共用同一份节流与消息构造逻辑。
     // 之前各分支各写一份，导致 target=nodes / 兜底 base64 / 本地模板渲染三条路径漏发。
+    // 注意：通知是 fire-and-forget，不能阻塞订阅响应；同时必须 catch，
+    // 否则 waitUntil 之外的失败会变成未处理的 Promise rejection。
     const notifyAccess = (label) => {
-        if (!shouldNotifyAccess({ url, shouldSkipLogging })) return 'skipped';
+        if (!shouldNotifyAccess({ url, shouldSkipLogging })) return Promise.resolve('skipped');
         return notifySubscriptionAccess({
             context,
+            env,
             config,
             label,
             clientIp:
@@ -1201,6 +1204,9 @@ export async function handleMisubRequest(context) {
             dedupeKey: `${profileIdentifier || token}|${targetFormat}|${
                 request.headers.get('CF-Connecting-IP') || 'N/A'
             }|${userAgentHeader}`,
+        }).catch((error) => {
+            console.error('[AccessNotify] Unexpected failure:', error);
+            return 'failed';
         });
     };
 
