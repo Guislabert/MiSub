@@ -6,7 +6,7 @@ import {
     base64EncodeUtf8,
 } from '../utils.js';
 import { generateCombinedNodeList } from '../../services/subscription-service.js';
-import { sendEnhancedTgNotification, tgEscape } from '../notifications.js';
+import { tgEscape } from '../notifications.js';
 import {
     KV_KEY_SUBS,
     KV_KEY_PROFILES,
@@ -25,6 +25,7 @@ import { resolveRequestContext } from './request-context.js';
 import { resolveNodeListWithCache } from './cache-manager.js';
 import { ProcessorService } from '../../services/processor-service.js';
 import { logAccessSuccess, shouldSkipLogging as shouldSkipAccessLog } from './access-logger.js';
+import { notifySubscriptionAccess, shouldNotifyAccess } from './access-notifier.js';
 import {
     isBrowserAgent,
     determineTargetFormat,
@@ -1178,6 +1179,31 @@ export async function handleMisubRequest(context) {
         : countSubscriptionNodes(combinedNodeList, prependedContentForSubconverter);
     const nodeCountText = `<b>节点数:</b> <code>${nodeCount}</code>`;
 
+    // [Access Notify] 统一出口：所有返回路径共用同一份节流与消息构造逻辑。
+    // 之前各分支各写一份，导致 target=nodes / 兜底 base64 / 本地模板渲染三条路径漏发。
+    const notifyAccess = (label) => {
+        if (!shouldNotifyAccess({ url, shouldSkipLogging })) return 'skipped';
+        return notifySubscriptionAccess({
+            context,
+            config,
+            label,
+            clientIp:
+                request.headers.get('CF-Connecting-IP') ||
+                request.headers.get('X-Real-IP') ||
+                request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
+                'N/A',
+            domain,
+            targetFormat,
+            userAgent: userAgentHeader,
+            subName,
+            nodeCountText,
+            profileExpireText,
+            dedupeKey: `${profileIdentifier || token}|${targetFormat}|${
+                request.headers.get('CF-Connecting-IP') || 'N/A'
+            }|${userAgentHeader}`,
+        });
+    };
+
     // [Support] External Subconverter Logic
     // 1. If 'nodes' format requested, return plain text nodes (DataSource for external converters)
     if (targetFormat === 'nodes') {
@@ -1196,6 +1222,9 @@ export async function handleMisubRequest(context) {
             nodeHeaders['Subscription-Userinfo'] = userInfoHeader;
             nodeHeaders['Profile-Update-Interval'] = String(config.UpdateInterval || 24);
         }
+        // [Access Notify] 外部转换器数据源请求也应当记录访问通知
+        notifyAccess('🛰️ <b>订阅被访问</b> (节点列表导出)');
+
         // [兼容性优化] 第三方转换后端对明文列表的支持通常比 Base64 更好。
         // 同时对于 Cloudflare 而言，明文输出更有利于其边缘节点的流式处理。
         return new Response(contentToReturn, {
@@ -1259,6 +1288,10 @@ export async function handleMisubRequest(context) {
                 });
 
                 if (rendered.headers?.['X-MiSub-Template-Mode'] === 'clash-yaml-profile') {
+                    // [Access Notify] 本地渲染 clash-yaml-profile 模板后直接 return，
+                    // 原实现因此完全漏掉了访问通知。
+                    notifyAccess('🛰️ <b>订阅被访问</b> (内置转换)');
+
                     const responseHeaders = new Headers({
                         'Content-Type': rendered.contentType || 'application/x-yaml; charset=utf-8',
                         'Cache-Control': 'no-store, no-cache',
@@ -1300,26 +1333,10 @@ export async function handleMisubRequest(context) {
             subName,
         });
 
-        // [Access Log] Send notification for external redirection
-        if (
-            !url.searchParams.has('callback_token') &&
-            !shouldSkipLogging &&
-            config.enableAccessLog
-        ) {
-            const clientIp =
-                request.headers.get('CF-Connecting-IP') ||
-                request.headers.get('X-Real-IP') ||
-                request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
-                'N/A';
-            context.waitUntil(
-                sendEnhancedTgNotification(
-                    config,
-                    '🛰️ <b>订阅被访问</b> (第三方转换)',
-                    clientIp,
-                    `<b>域名:</b> <code>${tgEscape(domain)}</code>\n<b>请求格式:</b> <code>${tgEscape(targetFormat)}</code>\n<b>客户端:</b> <code>${tgEscape(userAgentHeader)}</code>\n<b>订阅组:</b> <code>${tgEscape(subName)}</code>\n${nodeCountText}\n${profileExpireText}`
-                )
-            );
-        }
+        // [Access Notify] 第三方转换：通知不应受 enableAccessLog 开关影响。
+        // 原实现多了 config.enableAccessLog 门控，与 base64 / 内置转换分支不一致，
+        // 导致关闭访问日志后这条通知也跟着消失。
+        notifyAccess('🛰️ <b>订阅被访问</b> (第三方转换)');
 
         // [重要修复] 使用手动构建出的 302 响应，以确保头部是可变的 (Mutable)
         return new Response(null, {
@@ -1353,19 +1370,7 @@ export async function handleMisubRequest(context) {
         // [Deferred Logging] Log Success for Base64 (Direct Return)
         if (!url.searchParams.has('callback_token') && !shouldSkipLogging) {
             // 发送 Telegram 通知（独立于访问日志开关，只需配置 BotToken 和 ChatID）
-            const clientIp =
-                request.headers.get('CF-Connecting-IP') ||
-                request.headers.get('X-Real-IP') ||
-                request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
-                'N/A';
-            context.waitUntil(
-                sendEnhancedTgNotification(
-                    config,
-                    '🛰️ <b>订阅被访问</b>',
-                    clientIp,
-                    `<b>域名:</b> <code>${tgEscape(domain)}</code>\n<b>请求格式:</b> <code>${tgEscape(targetFormat)}</code>\n<b>客户端:</b> <code>${tgEscape(userAgentHeader)}</code>\n<b>订阅组:</b> <code>${tgEscape(subName)}</code>\n${nodeCountText}\n${profileExpireText}`
-                )
-            );
+            notifyAccess('🛰️ <b>订阅被访问</b>');
 
             // 访问日志（需要 enableAccessLog 开关）
             if (config.enableAccessLog) {
@@ -1489,19 +1494,7 @@ export async function handleMisubRequest(context) {
             Object.entries(cacheHeaders).forEach(([key, value]) => responseHeaders.set(key, value));
 
             if (!url.searchParams.has('callback_token') && !shouldSkipLogging) {
-                const clientIp =
-                    request.headers.get('CF-Connecting-IP') ||
-                    request.headers.get('X-Real-IP') ||
-                    request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
-                    'N/A';
-                context.waitUntil(
-                    sendEnhancedTgNotification(
-                        config,
-                        '🛰️ <b>订阅被访问</b> (内置转换)',
-                        clientIp,
-                        `<b>域名:</b> <code>${tgEscape(domain)}</code>\n<b>请求格式:</b> <code>${tgEscape(targetFormat)}</code>\n<b>客户端:</b> <code>${tgEscape(userAgentHeader)}</code>\n<b>订阅组:</b> <code>${tgEscape(subName)}</code>\n${nodeCountText}\n${profileExpireText}`
-                    )
-                );
+                notifyAccess('🛰️ <b>订阅被访问</b> (内置转换)');
 
                 if (config.enableAccessLog) {
                     logAccessSuccess({
@@ -1540,6 +1533,9 @@ export async function handleMisubRequest(context) {
     Object.entries(cacheHeaders).forEach(([key, value]) => {
         base64Headers[key] = value;
     });
+
+    // [Access Notify] 未知 target 的兜底路径（如 target=mixed）此前没有任何通知。
+    notifyAccess('🛰️ <b>订阅被访问</b>');
 
     return new Response(base64EncodeUtf8(combinedNodeList), { headers: base64Headers });
 }

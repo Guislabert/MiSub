@@ -316,7 +316,9 @@ export async function handleCronTrigger(env) {
     }
 
     // 发送更新摘要
-    if (settings.BotToken && settings.ChatID) {
+    // 没有 HTTP 订阅源时（例如只用手动节点）定时任务实际上什么都没做，
+    // 每小时一条「总订阅数: 0」纯属噪音，也是 Telegram 风控最容易盯上的固定节奏。
+    if (settings.BotToken && settings.ChatID && httpSubscriptions.length > 0) {
         let updateMessage = `🔄 <b>订阅自动更新完成</b>\n\n`;
         updateMessage += `📊 <b>统计信息</b>\n`;
         updateMessage += `• 总订阅数: <code>${httpSubscriptions.length}</code> 个\n`;
