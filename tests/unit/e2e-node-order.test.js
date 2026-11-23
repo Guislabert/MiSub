@@ -23,9 +23,9 @@ const NODE_LIST = NAMES.map((n, i) => `trojan://pass@host${i}:443#${encodeURICom
 
 describe('端到端：订阅路径节点顺序', () => {
     it('修复前：builtinOptions 无 addFlagEmoji → 加国旗 → mihomo 排序错乱', () => {
-        const names = yaml.load(generateBuiltinClashConfig(NODE_LIST, {})).proxies.map(
-            (p) => p.name
-        );
+        const names = yaml
+            .load(generateBuiltinClashConfig(NODE_LIST, {}))
+            .proxies.map((p) => p.name);
         expect(names[0]).toBe('🇺🇸 A100-US-AAA-BBB-01');
         // mihomo 按字节序重排后，🇦🇺E500 排第一
         expect(goSort(names)[0]).toBe('🇦🇺 E500-AU-GGG-HHH-01');

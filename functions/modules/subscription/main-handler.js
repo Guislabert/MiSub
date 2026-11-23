@@ -530,7 +530,9 @@ export function resolveEffectiveNodeTransform(profile, config = {}) {
     const presets = Array.isArray(config.nodeTransformPresets) ? config.nodeTransformPresets : [];
     const profileNodeTransform = profile?.nodeTransform ?? null;
     const presetId = profile?.nodeTransformPresetId || '';
-    const presetNodeTransform = presetId ? presets.find((item) => item?.id === presetId)?.config : null;
+    const presetNodeTransform = presetId
+        ? presets.find((item) => item?.id === presetId)?.config
+        : null;
     const hasProfileNodeTransform =
         profileNodeTransform && Object.keys(profileNodeTransform).length > 0;
 

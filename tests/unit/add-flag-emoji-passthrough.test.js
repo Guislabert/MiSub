@@ -48,7 +48,10 @@ describe('resolveEffectiveNodeTransform 回退链', () => {
 
     it('profile.nodeTransform 为空对象时回退到全局', () => {
         expect(
-            resolveEffectiveNodeTransform({ nodeTransform: {} }, { defaultNodeTransform: globalOff })
+            resolveEffectiveNodeTransform(
+                { nodeTransform: {} },
+                { defaultNodeTransform: globalOff }
+            )
         ).toEqual(globalOff);
     });
 
@@ -84,10 +87,16 @@ describe('resolveEffectiveNodeTransform 回退链', () => {
 describe('resolveAddFlagEmoji 优先级', () => {
     it('profile.nodeTransform.addFlagEmoji 优先于全局 enableFlagEmoji', () => {
         expect(
-            resolveAddFlagEmoji({ nodeTransform: { addFlagEmoji: false } }, { enableFlagEmoji: true })
+            resolveAddFlagEmoji(
+                { nodeTransform: { addFlagEmoji: false } },
+                { enableFlagEmoji: true }
+            )
         ).toBe(false);
         expect(
-            resolveAddFlagEmoji({ nodeTransform: { addFlagEmoji: true } }, { enableFlagEmoji: false })
+            resolveAddFlagEmoji(
+                { nodeTransform: { addFlagEmoji: true } },
+                { enableFlagEmoji: false }
+            )
         ).toBe(true);
     });
 
@@ -102,8 +111,8 @@ describe('resolveAddFlagEmoji 优先级', () => {
     });
 
     it('全局 defaultNodeTransform.addFlagEmoji 也生效', () => {
-        expect(
-            resolveAddFlagEmoji(null, { defaultNodeTransform: { addFlagEmoji: false } })
-        ).toBe(false);
+        expect(resolveAddFlagEmoji(null, { defaultNodeTransform: { addFlagEmoji: false } })).toBe(
+            false
+        );
     });
 });
