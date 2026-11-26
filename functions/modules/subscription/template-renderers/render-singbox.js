@@ -281,7 +281,10 @@ function buildGroupOutbounds(groups) {
             outbound.interval = `${group.options?.interval || 300}s`;
         }
 
-        if (outbound.outbounds.length > 0) {
+        // sing-box 只给 selector 提供 default 字段；urltest 不接受它
+        // （check 会报 `outbounds[N].default: unknown field "default"` 并拒绝整份配置）。
+        // 之前无条件写入，导致所有走 INI 模板的 sing-box 订阅都无法加载。
+        if (mappedType === 'selector' && outbound.outbounds.length > 0) {
             outbound.default = outbound.outbounds[0];
         }
 
