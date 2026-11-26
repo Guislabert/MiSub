@@ -325,7 +325,22 @@ function ensureAiPolicy(model) {
         })
     );
     // 保留模板作者已有的精确规则优先级；新服务规则只补缺失项。
-    model.rules = [...model.rules, ...aiRules];
+    //
+    // 但必须插在**终结规则之前**：模板通常用 `ruleset=<组>,[]FINAL`（或 MATCH）
+    // 收尾，排在它后面的规则永远不会命中。原来无条件 append，导致注入的
+    // 全部 AI 分流规则变成死规则 —— 而且双方都不报错，只看得到「AI 组不生效」。
+    const terminalIdx = model.rules.findIndex((rule) => {
+        const type = String(rule.type || '').toLowerCase();
+        return type === 'final' || type === 'match';
+    });
+    model.rules =
+        terminalIdx === -1
+            ? [...model.rules, ...aiRules]
+            : [
+                  ...model.rules.slice(0, terminalIdx),
+                  ...aiRules,
+                  ...model.rules.slice(terminalIdx),
+              ];
 }
 
 /**
