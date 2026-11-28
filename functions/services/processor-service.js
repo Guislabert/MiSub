@@ -278,6 +278,7 @@ export class ProcessorService {
                     isMeta: builtinOptions.isMeta,
                     customDnsOverride: builtinOptions.customDnsOverride || '',
                     dnsMode: builtinOptions.dnsMode || 'clean',
+                    isChinaClient: builtinOptions.isChinaClient,
                 };
 
                 switch (targetFormat) {
